@@ -1,46 +1,25 @@
 import uuid
 from typing import Any
 
-from langgraph.types import Command
+from app.schemas.workflow_state import build_approval_payload
+from app.workflows import resume_after_approval, run_until_approval
 
-try:
-    from langgraph.checkpoint.memory import InMemorySaver as _MemorySaver
-except ImportError:
-    from langgraph.checkpoint.memory import MemorySaver as _MemorySaver
-
-from app.graphs.graphs import graph
-from app.schemas.graph_state import build_approval_payload
-
-_checkpointer = _MemorySaver()
-_compiled_graph = graph.compile(checkpointer=_checkpointer)
-
-# thread_id -> run metadata
+# thread_id -> JSON 직렬화 가능한 실행 메타데이터
 _runs: dict[str, dict[str, Any]] = {}
-
-
-def _extract_interrupt_payload(result: dict) -> dict | None:
-    interrupts = result.get("__interrupt__")
-    if not interrupts:
-        return None
-
-    first_interrupt = interrupts[0]
-    payload_wrapper = getattr(first_interrupt, "value", first_interrupt)
-    if isinstance(payload_wrapper, dict):
-        payload = payload_wrapper.get("payload")
-        if isinstance(payload, dict):
-            return payload
-    return None
+# thread_id -> 승인 대기/완료 상태의 원본 워크플로우 state
+_states: dict[str, dict[str, Any]] = {}
 
 
 def _serialize_state(result: dict) -> dict:
-    """Return JSON-serializable graph state (exclude interrupt handles)."""
+    """Return JSON-serializable workflow state."""
     out: dict[str, Any] = {}
     for key, value in result.items():
-        if key == "__interrupt__":
-            continue
         if key == "vector_retrieve_results" and value:
             out[key] = [
-                {"page_content": doc.page_content, "metadata": getattr(doc, "metadata", {})}
+                {
+                    "page_content": doc.page_content,
+                    "metadata": getattr(doc, "metadata", {}),
+                }
                 for doc in value
             ]
             continue
@@ -50,27 +29,23 @@ def _serialize_state(result: dict) -> dict:
 
 def start_run(email_id: str, initial_state: dict) -> dict:
     thread_id = str(uuid.uuid4())
-    config = {"configurable": {"thread_id": thread_id}}
+    state = run_until_approval(initial_state)
+    approval_payload = build_approval_payload(state)
 
-    result = _compiled_graph.invoke(initial_state, config=config)
-    approval_payload = _extract_interrupt_payload(result)
-    if approval_payload is None:
-        approval_payload = build_approval_payload(result)
-
-    status = "waiting_approval" if result.get("__interrupt__") else "completed"
+    _states[thread_id] = state
     _runs[thread_id] = {
         "thread_id": thread_id,
         "email_id": email_id,
-        "status": status,
+        "status": "waiting_approval",
         "approval_payload": approval_payload,
-        "result": _serialize_state(result) if status == "completed" else None,
+        "result": None,
     }
 
     return {
         "thread_id": thread_id,
-        "status": status,
+        "status": "waiting_approval",
         "approval_payload": approval_payload,
-        "result": _runs[thread_id]["result"],
+        "result": None,
     }
 
 
@@ -83,14 +58,13 @@ def submit_run(
     action_sqlite: dict[str, str],
     manager_comment: str,
 ) -> dict:
-    if thread_id not in _runs:
+    if thread_id not in _runs or thread_id not in _states:
         raise KeyError(f"Unknown thread_id: {thread_id}")
 
     run = _runs[thread_id]
     if run["status"] != "waiting_approval":
         raise ValueError(f"Run is not waiting for approval: {run['status']}")
 
-    config = {"configurable": {"thread_id": thread_id}}
     resume_payload = {
         "email_data": email_data,
         "classification": classification,
@@ -100,9 +74,10 @@ def submit_run(
         "manager_comment": manager_comment,
     }
 
-    result = _compiled_graph.invoke(Command(resume=resume_payload), config=config)
+    result = resume_after_approval(_states[thread_id], resume_payload)
     final_state = _serialize_state(result)
 
+    _states[thread_id] = result
     run["status"] = "completed"
     run["result"] = final_state
     run["approval_payload"] = build_approval_payload(result)

@@ -1,16 +1,14 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from langsmith import traceable
-
-from app.schemas.graph_state import EmailAgentState
-from app.graphs.nodes.retrieval import (
+from app.schemas.workflow_state import EmailAgentState
+from app.workflows.steps.reservation_sql import (
+    validate_booking_context_before_retrieve,
+)
+from app.workflows.steps.retrievers import (
     member_booking_retrieve,
     policy_retrieve,
     vacancy_retrieve,
-)
-from app.graphs.nodes.prepare.reservation_sql import (
-    validate_booking_context_before_retrieve,
 )
 
 _ACTION_RETRIEVERS: dict[str, Callable[[EmailAgentState], dict]] = {
@@ -40,8 +38,7 @@ def _collect_retrievers(
     return fns
 
 
-@traceable(name="prepare_node")
-def prepare_node(state: EmailAgentState) -> dict:
+def prepare_step(state: EmailAgentState) -> dict:
     """actions에 따라 필요한 retriever를 병렬 실행"""
 
     if state.get("business_error"):

@@ -1,4 +1,4 @@
-"""Tests for send_email_node."""
+"""Tests for send_email_step."""
 
 from email import message_from_string
 from unittest.mock import MagicMock, patch
@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.errors import BusinessError
-from app.graphs.nodes.response.execution_node import (
+from app.workflows.steps.send_email import (
     _format_email_body,
-    send_email_node,
+    send_email_step,
 )
 
 
@@ -33,9 +33,9 @@ def test_format_email_body_with_sql_footer():
     assert "UPDATE:" not in body
 
 
-def test_send_email_node_requires_draft():
+def test_send_email_step_requires_draft():
     with pytest.raises(BusinessError, match="draft_response"):
-        send_email_node(
+        send_email_step(
             {
                 "email_data": {
                     "email_subject": "test",
@@ -47,8 +47,8 @@ def test_send_email_node_requires_draft():
         )
 
 
-@patch("app.graphs.nodes.response.execution_node.smtplib.SMTP")
-def test_send_email_node_sends_formatted_body(mock_smtp_cls):
+@patch("app.workflows.steps.send_email.smtplib.SMTP")
+def test_send_email_step_sends_formatted_body(mock_smtp_cls):
     mock_smtp = MagicMock()
     mock_smtp_cls.return_value.__enter__.return_value = mock_smtp
 
@@ -70,7 +70,7 @@ def test_send_email_node_sends_formatted_body(mock_smtp_cls):
         "os.environ",
         {"GMAIL_SENDER": "hotel@example.com", "GMAIL_APP_PASSWORD": "secret"},
     ):
-        result = send_email_node(state)
+        result = send_email_step(state)
 
     assert result == {"email_sent": True}
     mock_smtp.login.assert_called_once_with("hotel@example.com", "secret")

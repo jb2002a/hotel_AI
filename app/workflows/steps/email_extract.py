@@ -1,6 +1,5 @@
-from app.config.config import LLM
-from app.schemas.graph_state import EmailAgentState, ExtractData
-from langsmith import traceable
+from app.schemas.workflow_state import EmailAgentState, ExtractDataSchema
+from app.services.llm_service import call_llm_structured
 
 
 def _build_action_extract_rules(actions: list[str]) -> str:
@@ -36,16 +35,14 @@ def _build_action_extract_rules(actions: list[str]) -> str:
     return "\n".join(rules)
 
 
-@traceable(name="email_ingest")
-def email_ingest(state: EmailAgentState) -> dict:
-    """이메일 데이터(name, check_in, check_out) 추출 노드"""
+def email_extract(state: EmailAgentState) -> dict:
+    """이메일 데이터(name, check_in, check_out) 추출 단계"""
 
     email_data = state["email_data"]
     actions_raw = state.get("actions") or []
     actions = list(actions_raw) if isinstance(actions_raw, list) else []
     action_rules = _build_action_extract_rules(actions)
 
-    extract_llm = LLM.with_structured_output(ExtractData)
     extract_prompt = f"""
     Extract reservation fields from one hotel customer email.
     Return only the structured fields requested by the schema.
@@ -76,6 +73,6 @@ def email_ingest(state: EmailAgentState) -> dict:
     7. For update: "booked on 2025-09-05, want a larger room" -> name only, dates null.
     8. For delete: "cancel 2025-10-20 ~ 2025-10-22" -> check_in: 2025-10-20, check_out: 2025-10-22.
     """
-    extract_data = extract_llm.invoke(extract_prompt)
+    extract_data = call_llm_structured(extract_prompt, ExtractDataSchema).model_dump()
 
     return {"extract_data": extract_data}

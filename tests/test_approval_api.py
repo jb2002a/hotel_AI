@@ -79,7 +79,7 @@ def test_start_run_unknown_email():
     assert response.status_code == 404
 
 
-@patch("app.api.main.graph_runner.start_run")
+@patch("app.api.main.workflow_runner.start_run")
 def test_start_run_success(mock_start):
     mock_start.return_value = {
         "thread_id": "test-thread",
@@ -106,7 +106,7 @@ def test_build_initial_state_from_custom():
     assert state["classification"] is None
 
 
-@patch("app.api.main.graph_runner.start_run")
+@patch("app.api.main.workflow_runner.start_run")
 def test_start_custom_run_success(mock_start):
     mock_start.return_value = {
         "thread_id": "custom-thread",
@@ -140,8 +140,8 @@ def test_start_custom_run_validation_error():
     assert response.status_code == 422
 
 
-@patch("app.api.main.graph_runner.submit_run")
-@patch("app.api.main.graph_runner.get_run")
+@patch("app.api.main.workflow_runner.submit_run")
+@patch("app.api.main.workflow_runner.get_run")
 def test_submit_run_success(mock_get_run, mock_submit):
     mock_get_run.return_value = {"thread_id": "test-thread", "status": "waiting_approval"}
     mock_submit.return_value = {

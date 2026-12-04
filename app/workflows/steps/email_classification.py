@@ -1,10 +1,7 @@
 from typing import Any
 
-from langgraph.types import Command
-from langsmith import traceable
-
-from app.config.config import LLM
-from app.schemas.graph_state import EmailAgentState, EmailClassification
+from app.schemas.workflow_state import EmailAgentState, EmailClassificationSchema
+from app.services.llm_service import call_llm_structured
 
 
 def _dedupe_actions(actions: list[str]) -> list[str]:
@@ -18,11 +15,9 @@ def _dedupe_actions(actions: list[str]) -> list[str]:
     return result
 
 
-@traceable(name="email_classification")
-def email_classification(state: EmailAgentState) -> dict[str, Any] | Command[Any]:
-    """이메일 분류(category, urgency) 및 actions·policy_queries 추출 노드"""
+def email_classification(state: EmailAgentState) -> dict[str, Any]:
+    """이메일 분류(category, urgency) 및 actions·policy_queries 추출 단계"""
 
-    structured_llm = LLM.with_structured_output(EmailClassification)
     email_data = state["email_data"]
     classification_prompt = f"""
     You analyze one customer email for a hotel workflow.
@@ -72,7 +67,9 @@ def email_classification(state: EmailAgentState) -> dict[str, Any] | Command[Any
 
     Do not invent values outside the allowed action names.
     """
-    classification = structured_llm.invoke(classification_prompt)
+    classification = call_llm_structured(
+        classification_prompt, EmailClassificationSchema
+    ).model_dump()
     actions_raw: list[str] = classification.get("actions") or []
     policy_queries: list[str] = classification.get("policy_queries") or []
     actions = _dedupe_actions(actions_raw)
@@ -84,29 +81,23 @@ def email_classification(state: EmailAgentState) -> dict[str, Any] | Command[Any
     }
 
     if classification["category"] == "spam":
-        return Command(
-            update={
-                **base_update,
-                "actions": [],
-                "policy_queries": [],
-                "business_error": {
-                    "code": "SPAM",
-                    "message": "스팸으로 분류된 이메일입니다.",
-                },
+        return {
+            **base_update,
+            "actions": [],
+            "policy_queries": [],
+            "business_error": {
+                "code": "SPAM",
+                "message": "스팸으로 분류된 이메일입니다.",
             },
-            goto="manager_approval_node",
-        )
+        }
 
     if classification["urgency"] == "high":
-        return Command(
-            update={
-                **base_update,
-                "business_error": {
-                    "code": "HIGH_URGENCY",
-                    "message": "긴급 이메일로 분류되어 매니저 승인으로 바로 이동합니다.",
-                },
+        return {
+            **base_update,
+            "business_error": {
+                "code": "HIGH_URGENCY",
+                "message": "긴급 이메일로 분류되어 매니저 승인으로 바로 이동합니다.",
             },
-            goto="manager_approval_node",
-        )
+        }
 
     return base_update

@@ -1,22 +1,19 @@
-# 답변 생성 노드, policy / member_booking / vacancy retrieve 결과가 있으면 참조.
+# 답변 생성 단계, policy / member_booking / vacancy retrieve 결과가 있으면 참조.
 
-from app.config.config import LLM
-from app.schemas.graph_state import EmailAgentState
-from langsmith import traceable
+from app.schemas.workflow_state import EmailAgentState
+from app.services.llm_service import call_llm_text
 
 _tem_hotel_name = "그랜드 시그니처 호텔 & 리조트"
 _tem_manager_name = "김아영"
 
 
-@traceable(name="reply_draft_node")
-def reply_draft_node(state: EmailAgentState) -> dict:
+def reply_draft_step(state: EmailAgentState) -> dict:
     if state.get("business_error"):
         return {}
 
     vector_docs = state.get("vector_retrieve_results")
     db_payload = state.get("db_retrieve_results")
     rest_room_payload = state.get("rest_room_retrieve_results")
-    classification = state.get("classification")
 
     vector_block = "\n".join(d.page_content for d in vector_docs) if vector_docs else ""
     db_block = str(db_payload) if db_payload is not None else ""
@@ -81,7 +78,6 @@ def reply_draft_node(state: EmailAgentState) -> dict:
     {_tem_manager_name} 드림
     """
 
-    draft_response = LLM.invoke(draft_prompt)
-    response_text = getattr(draft_response, "content", str(draft_response))
+    response_text = call_llm_text(draft_prompt)
 
     return {"draft_response": response_text}

@@ -3,15 +3,12 @@ import uuid
 import tkinter as tk
 from tkinter import messagebox, scrolledtext
 
-from langgraph.types import Command
-
-try:
-    from langgraph.checkpoint.memory import InMemorySaver as _MemorySaver
-except ImportError:
-    from langgraph.checkpoint.memory import MemorySaver as _MemorySaver
-
-from app.graphs.graphs import graph
-from app.schemas.graph_state import build_approval_payload
+from app.schemas.workflow_state import build_approval_payload
+from app.workflows import (
+    default_initial_state,
+    resume_after_approval,
+    run_until_approval,
+)
 
 
 class ApprovalUI:
@@ -21,9 +18,7 @@ class ApprovalUI:
         self.root.geometry("1200x900")
 
         self.thread_id = str(uuid.uuid4())
-        self.config = {"configurable": {"thread_id": self.thread_id}}
-        self.compiled_graph = graph.compile(checkpointer=_MemorySaver())
-
+        self.current_state: dict | None = None
         self.last_packet: dict | None = None
         self._build_widgets()
 
@@ -89,7 +84,7 @@ class ApprovalUI:
         self.manager_comment_entry = tk.Entry(comment_frame)
         self.manager_comment_entry.pack(fill="x")
 
-        result_label = tk.Label(self.root, text="그래프 실행 결과")
+        result_label = tk.Label(self.root, text="워크플로우 실행 결과")
         result_label.pack(anchor="w", padx=12)
         self.result_text = scrolledtext.ScrolledText(self.root, height=8, wrap=tk.WORD)
         self.result_text.pack(fill="both", expand=False, padx=12, pady=(0, 12))
@@ -118,50 +113,17 @@ class ApprovalUI:
             return "(액션 목록 비어 있음)"
         return "\n".join(f"- {a}" for a in actions)
 
-    def _extract_interrupt_payload(self, result: dict) -> dict | None:
-        interrupts = result.get("__interrupt__")
-        if not interrupts:
-            return None
-
-        first_interrupt = interrupts[0]
-        payload_wrapper = getattr(first_interrupt, "value", first_interrupt)
-        if isinstance(payload_wrapper, dict):
-            payload = payload_wrapper.get("payload")
-            if isinstance(payload, dict):
-                return payload
-        return None
-
-    def _default_initial_state(self) -> dict:
-        return {
-            "email_data": {
-                "email_subject": "",
-                "email_content": "",
-                "sender_email": "",
-            },
-            "extract_data": None,
-            "classification": None,
-            "actions": None,
-            "vector_retrieve_results": None,
-            "db_retrieve_results": None,
-            "rest_room_retrieve_results": None,
-            "action_sqlite": None,
-            "draft_response": None,
-            "manager_comment": None,
-            "business_error": None,
-            "manager_errors": None,
-        }
-
     def start_request(self) -> None:
         self.thread_id = str(uuid.uuid4())
-        self.config = {"configurable": {"thread_id": self.thread_id}}
         self.thread_label.config(text=f"thread_id: {self.thread_id}")
 
         try:
-            result = self.compiled_graph.invoke(self._default_initial_state(), config=self.config)
+            result = run_until_approval(default_initial_state())
         except Exception as exc:
             messagebox.showerror("실행 실패", str(exc))
             return
 
+        self.current_state = result
         self._render_result(result)
 
     def _extract_actions_from_packet(self, packet: dict) -> list[str] | None:
@@ -174,29 +136,24 @@ class ApprovalUI:
 
     def _render_result(self, result: dict) -> None:
         self._set_text(
-            self.result_text, json.dumps(result, ensure_ascii=False, indent=2, default=str)
+            self.result_text,
+            json.dumps(result, ensure_ascii=False, indent=2, default=str),
         )
 
-        packet = self._extract_interrupt_payload(result)
-        if packet is None and isinstance(result, dict):
-            packet = build_approval_payload(result)
+        packet = build_approval_payload(result)
 
-        actions_preview: list[str] | None = None
-        if isinstance(packet, dict):
-            actions_preview = self._extract_actions_from_packet(packet)
+        actions_preview = self._extract_actions_from_packet(packet)
         if actions_preview is None and isinstance(result, dict):
             raw = result.get("actions")
             if isinstance(raw, list):
                 actions_preview = raw
         self._set_plan_actions_text(self._format_actions_for_ui(actions_preview))
 
-        if packet is None:
-            self.last_packet = None
-            self._set_text(self.packet_text, "(승인 패킷 없음)")
-            return
-
         self.last_packet = packet
-        self._set_text(self.packet_text, json.dumps(packet, ensure_ascii=False, indent=2, default=str))
+        self._set_text(
+            self.packet_text,
+            json.dumps(packet, ensure_ascii=False, indent=2, default=str),
+        )
         self._hydrate_editors(packet)
 
     def _hydrate_editors(self, packet: dict) -> None:
@@ -207,8 +164,8 @@ class ApprovalUI:
         self._set_text(self.delete_sql_text, str(action_sqlite.get("delete_sql") or ""))
 
     def resume_with_edits(self) -> None:
-        if self.last_packet is None:
-            messagebox.showwarning("알림", "먼저 '새 요청 실행'으로 interrupt 패킷을 받아주세요.")
+        if self.current_state is None or self.last_packet is None:
+            messagebox.showwarning("알림", "먼저 '새 요청 실행'으로 승인 패킷을 받아주세요.")
             return
 
         resume_payload = {
@@ -222,11 +179,12 @@ class ApprovalUI:
         }
 
         try:
-            result = self.compiled_graph.invoke(Command(resume=resume_payload), config=self.config)
+            result = resume_after_approval(self.current_state, resume_payload)
         except Exception as exc:
             messagebox.showerror("Resume 실패", str(exc))
             return
 
+        self.current_state = result
         self._render_result(result)
 
     def run(self) -> None:

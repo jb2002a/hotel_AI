@@ -3,13 +3,13 @@ import smtplib
 from email.mime.text import MIMEText
 from typing import Any
 
-from langsmith import traceable
-
 from app.errors import BusinessError
-from app.schemas.graph_state import EmailAgentState
+from app.schemas.workflow_state import EmailAgentState
 
 
-def _format_email_body(draft_response: str, action_sqlite: dict[str, Any] | None) -> str:
+def _format_email_body(
+    draft_response: str, action_sqlite: dict[str, Any] | None
+) -> str:
     parts = [draft_response.strip()]
     if not action_sqlite:
         return parts[0]
@@ -30,8 +30,7 @@ def _format_email_body(draft_response: str, action_sqlite: dict[str, Any] | None
     return "\n".join(parts)
 
 
-@traceable(name="send_email_node")
-def send_email_node(state: EmailAgentState) -> dict:
+def send_email_step(state: EmailAgentState) -> dict:
     email_data = state["email_data"]
     draft_response = state.get("draft_response")
 

@@ -1,9 +1,35 @@
 # V1 플로우
-# email_classification(actions + policy_queries) -> email_ingest -> prepare(retrieve) -> sql_build -> reply_draft -> manager_approval -> END
+# email_classification(actions + policy_queries) -> email_extract -> prepare(retrieve) -> sql_build -> reply_draft -> manager_approval -> send_email
 
+from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
-from langchain_core.documents import Document
+from pydantic import BaseModel
+
+
+@dataclass
+class PolicyDocument:
+    """정책 RAG 검색 문서 단위."""
+
+    page_content: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class EmailClassificationSchema(BaseModel):
+    """이메일 분류 Structured Output 스키마."""
+
+    actions: list[str]
+    policy_queries: list[str] | None
+    category: Literal["normal", "spam"]
+    urgency: Literal["normal", "high"]
+
+
+class ExtractDataSchema(BaseModel):
+    """예약 정보 추출 Structured Output 스키마."""
+
+    name: str | None
+    check_in: str | None
+    check_out: str | None
 
 
 # 고객의 이메일 데이터 래퍼
@@ -71,14 +97,14 @@ class EmailAgentState(TypedDict):
     # 이메일 분류 결과
     classification: EmailClassification | None
 
-    # 실행 액션 목록 (email_classification_node에서 설정)
+    # 실행 액션 목록 (email_classification에서 설정)
     actions: list[str] | None
 
-    # 정책 RAG 검색용 쿼리 (email_classification_node에서 설정)
+    # 정책 RAG 검색용 쿼리 (email_classification에서 설정)
     policy_queries: list[str] | None
 
     # 벡터 스토어 검색 결과
-    vector_retrieve_results: list[Document] | None
+    vector_retrieve_results: list[PolicyDocument] | None
 
     # SQLite 회원/예약 조회 결과
     db_retrieve_results: dict[str, Any] | None
@@ -92,7 +118,7 @@ class EmailAgentState(TypedDict):
     # 생성된 내용
     draft_response: str | None
 
-    # 매니저 코멘트 (interrupt resume 시 설정)
+    # 매니저 코멘트 (승인 submit 시 설정)
     manager_comment: str | None
 
     # 업무 예외 상태 (승인/검토 라우팅용)
@@ -143,7 +169,7 @@ def _build_manager_email_data(state: EmailAgentState) -> EmailData:
 
 
 def build_approval_payload(state: EmailAgentState) -> ManagerApprovalPayload:
-    """UI/interrupt용 매니저 승인 스냅샷. state에 중복 저장하지 않는다."""
+    """UI/승인 화면용 매니저 승인 스냅샷. state에 중복 저장하지 않는다."""
     vector_results = state.get("vector_retrieve_results") or []
     return {
         "email_data": _build_manager_email_data(state),

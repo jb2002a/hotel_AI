@@ -1,6 +1,6 @@
 # 호텔 메일 사무자동화 에이전트
 
-호텔 고객 메일을 **분류 · 정보 추출 · 규정 RAG · 예약 SQL 초안 생성 · 답변 초안**까지 처리하고, 매니저 승인 후에만 회신을 보내는 LangGraph 기반 LLM 에이전트입니다.
+호텔 고객 메일을 **분류 · 정보 추출 · 규정 RAG · 예약 SQL 초안 생성 · 답변 초안**까지 처리하고, 매니저 승인 후에만 회신을 보내는 순수 파이썬 워크플로우 기반 LLM 에이전트입니다.
 
 코로나19 이후 호텔·숙박 업계의 인력 공백이 충분히 회복되지 않으며 구인난이 이어지고 있습니다. 반복적인 메일 응대·예약 문의 처리는 현장의 분명한 페인 포인트이고, 그 부담을 줄일 수 있다고 판단해 이 프로젝트를 선정·구현했습니다.
 
@@ -35,10 +35,10 @@
 - **의도·슬롯 추출**: 예약 create/update/delete/search 액션, 투숙객·일정 등 `extract_data`
 - **정책 RAG**: 호텔 규정 문서(Chroma + BGE-M3)에서 `policy_queries` 기반 검색
 - **예약 SQL 초안**: 조회·공실·기존 예약 컨텍스트를 반영한 create/update/delete SQL 생성
-- **답변 초안 + HITL**: LangGraph `interrupt`로 승인·반려·수정 후 resume
+- **답변 초안 + HITL**: 승인 대기 상태에서 매니저가 승인·반려·수정 후 재개
 - **실메일 연동**: Gmail IMAP 수신 · SMTP 발송 (제목 태그 `[hotel]` 필터)
 - **관리자 UI**: FastAPI + React로 승인 큐·상세·수정·실행 결과 확인
-- **정량 평가**: LangSmith Exact Match 파이프라인 (`mail_dataset.jsonl` 108건)
+- **정량 평가**: 로컬 Exact Match 평가 파이프라인 (`mail_dataset.jsonl` 108건)
 
 ---
 
@@ -60,21 +60,21 @@ flowchart TD
     SEND --> END
 ```
 
-분류 → (정상 메일만) 추출·RAG·SQL·초안 → **모든 케이스가 매니저 승인(`interrupt`)** → 승인 시 발송.  
-spam/긴급·오류는 자동 처리하지 않고 승인으로 넘깁니다. 매니저가 UI에서 draft/SQL을 검토·수정하면 FastAPI가 LangGraph를 `resume`합니다.
+분류 → (정상 메일만) 추출·RAG·SQL·초안 → **모든 케이스가 매니저 승인 대기** → 승인 시 발송.  
+spam/긴급·오류는 자동 처리하지 않고 승인으로 넘깁니다. 매니저가 UI에서 draft/SQL을 검토·수정하면 FastAPI 워크플로우 러너가 후속 발송을 실행합니다.
 
 ### 디렉터리
 
 ```text
 app/
-  graphs/          # LangGraph 노드 · 엣지
-  api/             # FastAPI (실행 · 승인 resume)
+  workflows/       # 순수 파이썬 워크플로우 · 단계별 스텝
+  api/             # FastAPI (실행 · 승인 submit)
   rag/             # 규정 파싱 · 벡터 적재
-  evaluation/      # LangSmith 업로드 · EM 평가
-  services/        # 메일 · DB · 벡터스토어
+  evaluation/      # 로컬 EM 평가
+  services/        # LLM · 메일 · DB · 벡터스토어
 frontend/          # React 매니저 승인 UI
 resources/         # 평가 데이터셋 · 규정 문서 · mock
-tests/             # interrupt / API / 발송 등
+tests/             # 워크플로우 / API / RAG / 발송 등
 ```
 
 ### 기술 블로그 (왜 이렇게 설계했는가)
@@ -87,9 +87,8 @@ tests/             # interrupt / API / 발송 등
 
 | 영역 | 기술 |
 |------|------|
-| Agent | LangGraph, LangChain, OpenAI (`gpt-4o-mini`) |
-| Observability / Eval | LangSmith |
-| RAG | LlamaCloud 파싱, Chroma, `BAAI/bge-m3` |
+| Agent | Python Workflow, OpenAI SDK (`gpt-4o-mini`) |
+| RAG | LlamaCloud 파싱, ChromaDB, `BAAI/bge-m3` |
 | Backend | FastAPI, Uvicorn |
 | Frontend | React, TypeScript, Vite |
 | Data | SQLite (예약 mock DB), JSONL 평가셋 |
@@ -102,7 +101,7 @@ tests/             # interrupt / API / 발송 등
 최대한 다양한 호텔 고객 메일 시나리오를 반영한 **golden dataset 108건**을 직접 구성했습니다.  
 spam / high urgency / normal 분류, 예약 생성·변경·취소·조회, 규정 문의, 복합 의도, 성공/실패 케이스 등 다양한 타입의 데이터를 준비해 특정 패턴에 과적합되는 것을 최대한 방지했습니다.
 
-LangSmith 평가를 총 **11회 반복**하며 실패 케이스를 분석하고 프롬프트·라우팅·상태 처리 기준을 개선했습니다.  
+로컬 JSONL 평가를 총 **11회 반복**하며 실패 케이스를 분석하고 프롬프트·라우팅·상태 처리 기준을 개선했습니다.  
 최종적으로 전체 metric에서 목표 기준 **0.90**을 상회했습니다.
 
 | Metric | AVG |
@@ -138,7 +137,7 @@ LangSmith 평가를 총 **11회 반복**하며 실패 케이스를 분석하고 
 
 - Python 3.11+ 권장
 - Node.js 20+ 권장
-- OpenAI API Key, LangSmith API Key
+- OpenAI API Key
 - (실메일 데모 시) Gmail 계정 + 앱 비밀번호
 - (규정 인덱싱 시) LlamaCloud API Key
 
@@ -150,10 +149,6 @@ LangSmith 평가를 총 **11회 반복**하며 실패 케이스를 분석하고 
 OPENAI_API_KEY=
 EMBEDDING_PROVIDER=openai
 FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-
-LANGSMITH_API_KEY=
-LANGCHAIN_TRACING_V2=true
-LANGCHAIN_PROJECT=hotel-ai
 ```
 
 프론트엔드 API 주소:
@@ -219,9 +214,6 @@ OPENAI_API_KEY=...
 EMBEDDING_PROVIDER=openai
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 FRONTEND_ORIGINS=http://localhost:5173,https://YOUR-FRONTEND.vercel.app
-LANGSMITH_API_KEY=...          # 선택
-LANGCHAIN_TRACING_V2=true      # 선택
-LANGCHAIN_PROJECT=hotel-ai     # 선택
 ```
 
 4. Public Domain 생성 후 `https://YOUR-BACKEND.up.railway.app/health` 확인
@@ -242,7 +234,7 @@ VITE_API_BASE=https://YOUR-BACKEND.up.railway.app
 
 ### 배포 한계 (데모)
 
-- LangGraph 체크포인트·`_runs` 는 **프로세스 메모리**입니다. Railway 재시작 시 `thread_id` 는 사라집니다. 현재 UI는 실행 결과 조회만 하므로 시연에는 충분합니다.
+- 워크플로우 실행 상태(`_runs`, `_states`)는 **프로세스 메모리**입니다. Railway 재시작 시 `thread_id` 는 사라집니다. 현재 UI는 실행 결과 조회만 하므로 시연에는 충분합니다.
 - Chroma 인덱스는 디스크에 캐시되며, 재배포 시 비어 있으면 규정 docx에서 다시 생성됩니다.
 - `/inbox-emails`, `/runs/from-email`, 승인 submit·실발송은 공개 데모 UI에서 사용하지 않습니다.
 

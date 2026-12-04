@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import graph_runner, mock_loader
+from app.api import mock_loader, workflow_runner
 from app.api.schemas import (
     InboxEmailSummary,
     MockEmailSummary,
@@ -64,7 +64,7 @@ def start_run_from_email(body: StartEmailRunRequest) -> dict:
     initial_state = email_service.build_initial_state_from_email(email_record)
     email_id = email_record.get("message_id") or f"imap:{body.uid}"
     try:
-        return graph_runner.start_run(email_id, initial_state)
+        return workflow_runner.start_run(email_id, initial_state)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -77,7 +77,7 @@ def start_run(body: StartRunRequest) -> dict:
 
     initial_state = mock_loader.build_initial_state_from_mock(sample)
     try:
-        return graph_runner.start_run(body.email_id, initial_state)
+        return workflow_runner.start_run(body.email_id, initial_state)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -99,14 +99,14 @@ def start_custom_run(body: StartCustomRunRequest) -> dict:
         sender_email=sender_email,
     )
     try:
-        return graph_runner.start_run(f"custom:{sender_email}", initial_state)
+        return workflow_runner.start_run(f"custom:{sender_email}", initial_state)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.get("/runs/{thread_id}")
 def get_run(thread_id: str) -> dict:
-    run = graph_runner.get_run(thread_id)
+    run = workflow_runner.get_run(thread_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"Unknown thread_id: {thread_id}")
     return run
@@ -115,7 +115,7 @@ def get_run(thread_id: str) -> dict:
 @app.post("/runs/{thread_id}/submit")
 def submit_run(thread_id: str, body: SubmitApprovalRequest) -> dict:
     try:
-        return graph_runner.submit_run(
+        return workflow_runner.submit_run(
             thread_id=thread_id,
             email_data=body.email_data.model_dump() if body.email_data else None,
             classification=body.classification.model_dump()

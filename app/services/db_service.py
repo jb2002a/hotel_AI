@@ -2,10 +2,8 @@ import sqlite3
 from typing import Any
 
 from app.config.config import DB_PATH
-from langsmith import traceable
 
 
-@traceable(name="get_member_and_booking_by_email")
 def get_member_and_booking_by_email(email: str) -> dict[str, Any]:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
@@ -50,7 +48,6 @@ def get_member_and_booking_by_email(email: str) -> dict[str, Any]:
     return {"member": member_payload, "bookings": bookings}
 
 
-@traceable(name="get_vacant_room_count")
 def get_vacant_room_count() -> int:
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row

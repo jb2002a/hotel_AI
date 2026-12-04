@@ -2,7 +2,6 @@ import os
 import pathlib
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
 
 load_dotenv(override=True)
 
@@ -24,7 +23,8 @@ CHROMA_COLLECTION_NAME = os.getenv(
     "CHROMA_COLLECTION_NAME", "guideline_collection"
 ).strip()
 
-LLM = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
+LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+LLM_TEMPERATURE = 0.0
 EM_EVAL_OUT_DIR = BASE_DIR / "artifacts" / "eval"
 EM_EVAL_INDICES: list[int] | None = None
 

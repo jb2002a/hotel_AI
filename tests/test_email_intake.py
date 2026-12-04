@@ -119,7 +119,7 @@ def test_start_run_from_email_not_found(mock_get_email):
     assert response.status_code == 404
 
 
-@patch("app.api.main.graph_runner.start_run")
+@patch("app.api.main.workflow_runner.start_run")
 @patch("app.api.main.email_service.get_email_by_uid")
 def test_start_run_from_email_success(mock_get_email, mock_start):
     mock_get_email.return_value = {

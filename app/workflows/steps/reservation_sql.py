@@ -1,5 +1,5 @@
 from app.errors import BusinessError
-from app.schemas.graph_state import ActionSQLite, EmailAgentState
+from app.schemas.workflow_state import ActionSQLite, EmailAgentState
 
 
 def _is_iso_date(value: object) -> bool:
@@ -188,7 +188,11 @@ def _build_delete_sql(email: str) -> str:
 def build_action_sqlite(state: EmailAgentState, actions: set[str]) -> dict | None:
     """예약 액션에 따라 SQL 생성"""
 
-    has_booking = actions & {"reservation_create", "reservation_update", "reservation_delete"}
+    has_booking = actions & {
+        "reservation_create",
+        "reservation_update",
+        "reservation_delete",
+    }
     if not has_booking:
         return None
 

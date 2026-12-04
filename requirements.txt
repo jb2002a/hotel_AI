@@ -1,11 +1,6 @@
 fastapi
 uvicorn[standard]
 python-dotenv
-langgraph
-langchain
-langchain-openai
-langchain-community
-langchain-chroma
-langchain-text-splitters
-langsmith
+openai
+chromadb
 python-docx

@@ -1,23 +1,22 @@
-from app.schemas.graph_state import EmailAgentState, build_approval_payload
-from langgraph.types import interrupt
+from typing import Any
+
+from app.schemas.workflow_state import EmailAgentState
 
 
-def manager_approval_node(state: EmailAgentState) -> dict:
-    payload = build_approval_payload(state)
-
-    resume_payload = interrupt(
-        {
-            "message": "매니저 승인/수정이 필요합니다. 수정 후 resume 해주세요.",
-            "payload": payload,
-        }
-    )
-    updated_state: dict = {"business_error": None, "manager_errors": []}
+def apply_manager_approval(
+    state: EmailAgentState, resume_payload: dict[str, Any]
+) -> dict[str, Any]:
+    """매니저 승인·수정 입력을 워크플로우 상태 업데이트로 변환한다."""
+    updated_state: dict[str, Any] = {"business_error": None, "manager_errors": []}
 
     if "email_data" in resume_payload and resume_payload["email_data"] is not None:
         updated_state["email_data"] = resume_payload["email_data"]
     if "extract_data" in resume_payload:
         updated_state["extract_data"] = resume_payload["extract_data"]
-    if "classification" in resume_payload and resume_payload["classification"] is not None:
+    if (
+        "classification" in resume_payload
+        and resume_payload["classification"] is not None
+    ):
         classification = {
             **(state.get("classification") or {}),
             **resume_payload["classification"],
