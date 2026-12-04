@@ -3,10 +3,9 @@
 플로우
 ------
 START
-  → email_classification  분류 + actions·policy_queries 추출
-  → email_extract         normal만 extract (spam/high는 바로 매니저 승인)
-  → prepare_step          actions 기반 retrieve 병렬
-  → sql_build_step        예약 SQL 생성
+  → email_extract         이메일 예약 정보 추출 (name, check_in, check_out)
+  → intent_classifier     분류 + intent → actions 고정 매핑 (spam/high는 바로 매니저 승인)
+  → prepare_step          actions 기반 retrieve 병렬 + 예약 SQL 생성
   → reply_draft_step      답변 초안 (business_error 시 no-op)
   → [매니저 승인 대기]
   → send_email_step       승인된 draft 발송
@@ -19,19 +18,17 @@ from app.errors import BusinessError
 from app.schemas.workflow_state import build_approval_payload
 from app.workflows.steps import (
     apply_manager_approval,
-    email_classification,
     email_extract,
+    intent_classifier,
     prepare_step,
     reply_draft_step,
     send_email_step,
-    sql_build_step,
 )
 
 PRE_APPROVAL_STEPS = (
-    email_classification,
     email_extract,
+    intent_classifier,
     prepare_step,
-    sql_build_step,
     reply_draft_step,
 )
 
@@ -90,7 +87,6 @@ def default_initial_state() -> dict[str, Any]:
         "extract_data": None,
         "classification": None,
         "actions": None,
-        "policy_queries": None,
         "vector_retrieve_results": None,
         "db_retrieve_results": None,
         "rest_room_retrieve_results": None,

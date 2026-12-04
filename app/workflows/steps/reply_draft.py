@@ -14,6 +14,7 @@ def reply_draft_step(state: EmailAgentState) -> dict:
     vector_docs = state.get("vector_retrieve_results")
     db_payload = state.get("db_retrieve_results")
     rest_room_payload = state.get("rest_room_retrieve_results")
+    classification = state.get("classification")
 
     vector_block = "\n".join(d.page_content for d in vector_docs) if vector_docs else ""
     db_block = str(db_payload) if db_payload is not None else ""
@@ -31,12 +32,8 @@ def reply_draft_step(state: EmailAgentState) -> dict:
 
     email_subject = email_data["email_subject"]
     email_content = email_data["email_content"]
-    actions = state.get("actions") or []
-    policy_queries = state.get("policy_queries") or []
-    actions_block = ", ".join(actions) if actions else "(없음)"
-    policy_queries_block = (
-        "; ".join(policy_queries) if policy_queries else "(없음)"
-    )
+    intents = classification.get("intents", []) if classification else []
+    intents_block = ", ".join(intents) if intents else "(없음)"
 
     draft_prompt = f"""
     당신은 {_tem_hotel_name}의 매니저 {_tem_manager_name}입니다.
@@ -47,11 +44,8 @@ def reply_draft_step(state: EmailAgentState) -> dict:
     제목: {email_subject}
     본문: {email_content}
 
-    [실행 액션]
-    {actions_block}
-
-    [정책 조회 질문]
-    {policy_queries_block}
+    [분류된 고객 의도]
+    {intents_block}
 
     [참고 가능한 근거]
     {search_results}

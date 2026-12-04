@@ -218,7 +218,6 @@ def build_initial_state_from_email(email_record: dict[str, Any]) -> dict[str, An
         "extract_data": None,
         "classification": None,
         "actions": None,
-        "policy_queries": None,
         "vector_retrieve_results": None,
         "db_retrieve_results": None,
         "rest_room_retrieve_results": None,

@@ -1,5 +1,5 @@
 # V1 플로우
-# email_classification(actions + policy_queries) -> email_extract -> prepare(retrieve) -> sql_build -> reply_draft -> manager_approval -> send_email
+# email_extract -> intent_classifier(actions 고정) -> prepare(retrieve + sql) -> reply_draft -> manager_approval -> send_email
 
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
@@ -15,11 +15,50 @@ class PolicyDocument:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+IntentLiteral = Literal[
+    "policy_qna",
+    "booking_lookup",
+    "reservation_create",
+    "reservation_update",
+    "reservation_delete",
+    "payment_invoice",
+    "promotion_pricing",
+    "special_request",
+    "complaint_or_incident",
+    "out_of_scope",
+    "unclear",
+]
+
+
+GraphActionLiteral = Literal[
+    "vector_retrieve",
+    "db_retrieve",
+    "retrieve_rest_rooms",
+    "reservation_create",
+    "reservation_update",
+    "reservation_delete",
+]
+
+# EmailClassification.intents Literal과 1:1 대응
+INTENT_ACTION_MAP: dict[str, list[GraphActionLiteral]] = {
+    "policy_qna": ["vector_retrieve"],
+    "booking_lookup": ["db_retrieve"],
+    "reservation_create": ["retrieve_rest_rooms", "reservation_create"],
+    "reservation_update": ["db_retrieve", "reservation_update"],
+    "reservation_delete": ["db_retrieve", "reservation_delete"],
+    "payment_invoice": ["vector_retrieve"],
+    "promotion_pricing": ["vector_retrieve"],
+    "special_request": ["vector_retrieve"],
+    "complaint_or_incident": ["vector_retrieve"],
+    "out_of_scope": [],
+    "unclear": [],
+}
+
+
 class EmailClassificationSchema(BaseModel):
     """이메일 분류 Structured Output 스키마."""
 
-    actions: list[str]
-    policy_queries: list[str] | None
+    intents: list[IntentLiteral]
     category: Literal["normal", "spam"]
     urgency: Literal["normal", "high"]
 
@@ -39,10 +78,9 @@ class EmailData(TypedDict):
     sender_email: str
 
 
-# 이메일 분류 결과 (LLM이 actions·policy_queries 직접 출력)
+# intent 분류 결과
 class EmailClassification(TypedDict):
-    actions: list[str]
-    policy_queries: list[str] | None
+    intents: list[IntentLiteral]
     category: Literal["normal", "spam"]
     urgency: Literal["normal", "high"]
 
@@ -97,11 +135,8 @@ class EmailAgentState(TypedDict):
     # 이메일 분류 결과
     classification: EmailClassification | None
 
-    # 실행 액션 목록 (email_classification에서 설정)
-    actions: list[str] | None
-
-    # 정책 RAG 검색용 쿼리 (email_classification에서 설정)
-    policy_queries: list[str] | None
+    # intent 기반 고정 액션 목록 (intent_classifier에서 설정)
+    actions: list[GraphActionLiteral] | None
 
     # 벡터 스토어 검색 결과
     vector_retrieve_results: list[PolicyDocument] | None

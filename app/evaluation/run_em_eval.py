@@ -1,4 +1,4 @@
-"""로컬 Golden Dataset(mail_dataset.jsonl) 기반 EM 평가 스크립트."""
+"""로컬 Golden Dataset(mail_dataset.jsonl) 기반 EM 평가 스크립트 (8b3ced2 기준 6개 메트릭)."""
 
 from __future__ import annotations
 
@@ -19,30 +19,19 @@ from app.workflows import run_until_approval
 
 DEFAULT_DATASET_PATH = BASE_DIR / "resources" / "mail_dataset.jsonl"
 METRIC_KEYS = (
-    "action_match",
-    "classification_match",
-    "outcome_match",
-    "policy_queries_presence_match",
+    "intent_match",
+    "category_match",
+    "urgency_match",
+    "plan_match",
     "extract_match",
+    "outcome_match",
 )
 
 
-def _actions_for_eval(data: dict) -> set[str]:
-    return set(data.get("actions") or [])
-
-
-def _normalize_extract(data: dict | None) -> dict:
-    if not data:
-        return {"name": None, "check_in": None, "check_out": None}
-    return {
-        "name": data.get("name"),
-        "check_in": data.get("check_in"),
-        "check_out": data.get("check_out"),
-    }
-
-
-def _has_policy_queries(data: dict) -> bool:
-    return bool(data.get("policy_queries"))
+def _extract_for_eval(data: dict | None) -> dict | None:
+    if data is None:
+        return None
+    return {"check_in": data.get("check_in"), "check_out": data.get("check_out")}
 
 
 def target(inputs: dict) -> dict:
@@ -58,10 +47,10 @@ def target(inputs: dict) -> dict:
     )
     clf = state.get("classification") or {}
     business_error = state.get("business_error")
+    intents: list = clf.get("intents") or []
 
     return {
-        "actions": list(state.get("actions") or []),
-        "policy_queries": list(state.get("policy_queries") or []),
+        "intents": intents,
         "classification": {
             "category": clf.get("category"),
             "urgency": clf.get("urgency"),
@@ -71,41 +60,43 @@ def target(inputs: dict) -> dict:
             "business_error_code": (business_error or {}).get("code"),
         },
         "extract_data": state.get("extract_data"),
+        "plan_actions": list(state.get("actions") or []),
     }
 
 
 def eval_em(outputs: dict, reference_outputs: dict) -> dict[str, float]:
-    """예측 출력과 정답 간의 5개 EM 메트릭 점수를 계산한다."""
+    """예측 출력과 정답 간의 6개 EM 메트릭 점수를 계산한다."""
     clf_p = outputs.get("classification") or {}
     clf_r = reference_outputs.get("classification") or {}
     out_p = outputs.get("expected_outcome") or {}
     out_r = reference_outputs.get("expected_outcome") or {}
-
-    action_score = float(
-        _actions_for_eval(outputs) == _actions_for_eval(reference_outputs)
-    )
-    extract_score = float(
-        _normalize_extract(outputs.get("extract_data"))
-        == _normalize_extract(reference_outputs.get("extract_data"))
-    )
-    classification_score = (
-        0.5 * int(clf_p.get("category") == clf_r.get("category"))
-        + 0.5 * int(clf_p.get("urgency") == clf_r.get("urgency"))
-    )
-    outcome_score = (
-        0.5 * int(out_p.get("should_succeed") == out_r.get("should_succeed"))
-        + 0.5 * int(out_p.get("business_error_code") == out_r.get("business_error_code"))
-    )
-    policy_queries_presence_score = float(
-        _has_policy_queries(outputs) == _has_policy_queries(reference_outputs)
-    )
+    pred_intents = outputs.get("intents") or []
+    ref_intents = reference_outputs.get("intents") or []
+    pred_set = set(pred_intents)
+    ref_set = set(ref_intents)
+    intent_score = 0.0
+    if pred_set or ref_set:
+        intent_score = len(pred_set & ref_set) / len(pred_set | ref_set)
 
     return {
-        "action_match": action_score,
-        "classification_match": classification_score,
-        "outcome_match": outcome_score,
-        "policy_queries_presence_match": policy_queries_presence_score,
-        "extract_match": extract_score,
+        "intent_match": float(intent_score),
+        "category_match": float(int(clf_p.get("category") == clf_r.get("category"))),
+        "urgency_match": float(int(clf_p.get("urgency") == clf_r.get("urgency"))),
+        "plan_match": float(
+            int(
+                set(outputs.get("plan_actions") or [])
+                == set(reference_outputs.get("plan_actions") or [])
+            )
+        ),
+        "extract_match": float(
+            int(
+                _extract_for_eval(outputs.get("extract_data"))
+                == _extract_for_eval(reference_outputs.get("extract_data"))
+            )
+        ),
+        "outcome_match": float(
+            int(out_p.get("should_succeed") == out_r.get("should_succeed"))
+        ),
     }
 
 

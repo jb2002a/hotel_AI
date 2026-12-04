@@ -73,24 +73,42 @@ def test_chroma_vector_store_add_search_and_reset(tmp_path):
 
 def test_eval_em_metrics():
     ref = {
-        "actions": ["reservation_create"],
-        "policy_queries": ["조식 요금"],
+        "intents": ["reservation_create", "policy_qna"],
+        "plan_actions": ["retrieve_rest_rooms", "reservation_create", "vector_retrieve"],
         "classification": {"category": "normal", "urgency": "normal"},
         "expected_outcome": {"should_succeed": True, "business_error_code": None},
         "extract_data": {"name": "김철수", "check_in": "2026-08-01", "check_out": "2026-08-03"},
     }
     pred = {
-        "actions": ["reservation_create"],
-        "policy_queries": ["조식 가격 문의"],
+        "intents": ["reservation_create", "policy_qna"],
+        "plan_actions": ["vector_retrieve", "retrieve_rest_rooms", "reservation_create"],
         "classification": {"category": "normal", "urgency": "normal"},
         "expected_outcome": {"should_succeed": True, "business_error_code": None},
-        "extract_data": {"name": "김철수", "check_in": "2026-08-01", "check_out": "2026-08-03"},
+        "extract_data": {"name": "다른이름", "check_in": "2026-08-01", "check_out": "2026-08-03"},
     }
     scores = eval_em(pred, ref)
     assert scores == {
-        "action_match": 1.0,
-        "classification_match": 1.0,
-        "outcome_match": 1.0,
-        "policy_queries_presence_match": 1.0,
+        "intent_match": 1.0,
+        "category_match": 1.0,
+        "urgency_match": 1.0,
+        "plan_match": 1.0,
         "extract_match": 1.0,
+        "outcome_match": 1.0,
+    }
+
+    partial_pred = {
+        "intents": ["reservation_create"],
+        "plan_actions": ["retrieve_rest_rooms", "reservation_create"],
+        "classification": {"category": "normal", "urgency": "high"},
+        "expected_outcome": {"should_succeed": False, "business_error_code": "NO_VACANCY"},
+        "extract_data": {"name": None, "check_in": "2026-08-01", "check_out": None},
+    }
+    partial_scores = eval_em(partial_pred, ref)
+    assert partial_scores == {
+        "intent_match": 0.5,
+        "category_match": 1.0,
+        "urgency_match": 0.0,
+        "plan_match": 0.0,
+        "extract_match": 0.0,
+        "outcome_match": 0.0,
     }

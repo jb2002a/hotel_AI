@@ -49,7 +49,6 @@ def _empty_initial_state(email_data: dict) -> dict:
         "extract_data": None,
         "classification": None,
         "actions": None,
-        "policy_queries": None,
         "vector_retrieve_results": None,
         "db_retrieve_results": None,
         "rest_room_retrieve_results": None,

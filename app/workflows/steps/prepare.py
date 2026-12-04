@@ -2,54 +2,22 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from app.schemas.workflow_state import EmailAgentState
-from app.workflows.steps.reservation_sql import (
-    validate_booking_context_before_retrieve,
-)
+from app.workflows.steps.reservation_sql import build_action_sqlite
 from app.workflows.steps.retrievers import (
     member_booking_retrieve,
     policy_retrieve,
     vacancy_retrieve,
 )
 
-_ACTION_RETRIEVERS: dict[str, Callable[[EmailAgentState], dict]] = {
-    "reservation_search": member_booking_retrieve,
-    "reservation_create": vacancy_retrieve,
-    "reservation_update": member_booking_retrieve,
-    "reservation_delete": member_booking_retrieve,
-}
+_RETRIEVE_FNS: list[tuple[str, Callable[[EmailAgentState], dict]]] = [
+    ("vector_retrieve", policy_retrieve),
+    ("db_retrieve", member_booking_retrieve),
+    ("retrieve_rest_rooms", vacancy_retrieve),
+]
 
 
-def _collect_retrievers(
-    state: EmailAgentState,
-    actions: set[str],
-) -> list[Callable[[EmailAgentState], dict]]:
-    seen: set[Callable[[EmailAgentState], dict]] = set()
-    fns: list[Callable[[EmailAgentState], dict]] = []
-
-    if state.get("policy_queries"):
-        seen.add(policy_retrieve)
-        fns.append(policy_retrieve)
-
-    for action in actions:
-        fn = _ACTION_RETRIEVERS.get(action)
-        if fn and fn not in seen:
-            seen.add(fn)
-            fns.append(fn)
-    return fns
-
-
-def prepare_step(state: EmailAgentState) -> dict:
-    """actions에 따라 필요한 retriever를 병렬 실행"""
-
-    if state.get("business_error"):
-        return {}
-
-    actions_raw = state.get("actions")
-    actions = set(actions_raw) if isinstance(actions_raw, list) else set()
-
-    validate_booking_context_before_retrieve(state, actions)
-
-    tasks = _collect_retrievers(state, actions)
+def _run_retrieves(state: EmailAgentState, actions: set[str]) -> dict:
+    tasks = [fn for action, fn in _RETRIEVE_FNS if action in actions]
     if not tasks:
         return {}
 
@@ -62,3 +30,27 @@ def prepare_step(state: EmailAgentState) -> dict:
         for future in futures:
             merged.update(future.result())
     return merged
+
+
+def prepare_step(state: EmailAgentState) -> dict:
+    """actions에 따라 벡터/DB 검색 및 SQL 생성 단계"""
+
+    if state.get("business_error"):
+        return {}
+
+    actions_raw = state.get("actions")
+    actions_list = actions_raw if isinstance(actions_raw, list) else []
+    actions = set(actions_list)
+
+    # 벡터/DB 검색
+    retrieve_results = _run_retrieves(state, actions)
+    result = dict(retrieve_results)
+
+    effective_state: EmailAgentState = {**state, **retrieve_results}
+
+    # SQL 생성
+    sql_result = build_action_sqlite(effective_state, actions)
+    if sql_result:
+        result.update(sql_result)
+
+    return result

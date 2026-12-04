@@ -26,8 +26,8 @@ def test_workflow_runner_start_get_and_submit_flow():
     pre_approval_state = {
         **email_workflow.default_initial_state(),
         **_base_email_state(),
-        "classification": {"category": "normal", "urgency": "normal", "actions": ["reservation_create"], "policy_queries": []},
-        "actions": ["reservation_create"],
+        "classification": {"category": "normal", "urgency": "normal", "intents": ["reservation_create"]},
+        "actions": ["retrieve_rest_rooms", "reservation_create"],
         "extract_data": {"name": "홍길동", "check_in": "2026-08-01", "check_out": "2026-08-03"},
         "vector_retrieve_results": [doc],
         "draft_response": "draft",
@@ -118,15 +118,18 @@ def test_workflow_runner_errors_on_unknown_and_duplicate_submit():
     ],
 )
 def test_run_until_approval_short_circuits_on_spam_or_high_urgency(code: str, message: str):
-    step1 = MagicMock(
+    step1 = MagicMock(return_value={"extract_data": {"name": None, "check_in": None, "check_out": None}})
+    step2 = MagicMock(
         return_value={
-            "classification": {"category": "spam" if code == "SPAM" else "normal", "urgency": "high" if code == "HIGH_URGENCY" else "normal", "actions": [], "policy_queries": []},
+            "classification": {
+                "category": "spam" if code == "SPAM" else "normal",
+                "urgency": "high" if code == "HIGH_URGENCY" else "normal",
+                "intents": [],
+            },
             "actions": [],
-            "policy_queries": [],
             "business_error": {"code": code, "message": message},
         }
     )
-    step2 = MagicMock()
     step3 = MagicMock()
 
     with patch.object(email_workflow, "PRE_APPROVAL_STEPS", (step1, step2, step3)):
@@ -134,8 +137,18 @@ def test_run_until_approval_short_circuits_on_spam_or_high_urgency(code: str, me
 
     assert result["business_error"] == {"code": code, "message": message}
     step1.assert_called_once()
-    step2.assert_not_called()
+    step2.assert_called_once()
     step3.assert_not_called()
+
+
+def test_pre_approval_steps_order_matches_baseline():
+    step_names = [fn.__name__ for fn in email_workflow.PRE_APPROVAL_STEPS]
+    assert step_names == [
+        "email_extract",
+        "intent_classifier",
+        "prepare_step",
+        "reply_draft_step",
+    ]
 
 
 def test_run_until_approval_captures_business_and_system_errors():
