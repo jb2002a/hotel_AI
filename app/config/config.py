@@ -23,8 +23,9 @@ CHROMA_COLLECTION_NAME = os.getenv(
     "CHROMA_COLLECTION_NAME", "guideline_collection"
 ).strip()
 
-LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-luna").strip()
 LLM_TEMPERATURE = 0.0
+LLM_REASONING_EFFORT = "none"
 EM_EVAL_OUT_DIR = BASE_DIR / "artifacts" / "eval"
 EM_EVAL_INDICES: list[int] | None = None
 

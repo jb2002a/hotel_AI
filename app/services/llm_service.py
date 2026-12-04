@@ -6,7 +6,7 @@ from typing import TypeVar
 from openai import OpenAI
 from pydantic import BaseModel
 
-from app.config.config import LLM_MODEL, LLM_TEMPERATURE
+from app.config.config import LLM_MODEL, LLM_REASONING_EFFORT, LLM_TEMPERATURE
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -22,6 +22,7 @@ def call_llm_structured(prompt: str, response_model: type[T]) -> T:
     completion = get_openai_client().chat.completions.parse(
         model=LLM_MODEL,
         temperature=LLM_TEMPERATURE,
+        reasoning_effort=LLM_REASONING_EFFORT,
         messages=[{"role": "user", "content": prompt}],
         response_format=response_model,
     )
@@ -36,6 +37,7 @@ def call_llm_text(prompt: str) -> str:
     completion = get_openai_client().chat.completions.create(
         model=LLM_MODEL,
         temperature=LLM_TEMPERATURE,
+        reasoning_effort=LLM_REASONING_EFFORT,
         messages=[{"role": "user", "content": prompt}],
     )
     return completion.choices[0].message.content or ""

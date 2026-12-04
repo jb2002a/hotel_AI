@@ -87,7 +87,7 @@ tests/             # 워크플로우 / API / RAG / 발송 등
 
 | 영역 | 기술 |
 |------|------|
-| Agent | Python Workflow, OpenAI SDK (`gpt-4o-mini`) |
+| Agent | Python Workflow, OpenAI SDK (`gpt-5.6-luna`) |
 | RAG | LlamaCloud 파싱, ChromaDB, `BAAI/bge-m3` |
 | Backend | FastAPI, Uvicorn |
 | Frontend | React, TypeScript, Vite |
