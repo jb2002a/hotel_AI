@@ -1,4 +1,4 @@
-"""로컬 Golden Dataset(mail_dataset.jsonl) 기반 EM 평가 스크립트 (8b3ced2 기준 6개 메트릭)."""
+"""로컬 Golden Dataset(mail_dataset.jsonl) 기반 EM 평가 스크립트 (4개 핵심 메트릭)."""
 
 from __future__ import annotations
 
@@ -19,10 +19,8 @@ from app.workflows import run_until_approval
 
 DEFAULT_DATASET_PATH = BASE_DIR / "resources" / "mail_dataset.jsonl"
 METRIC_KEYS = (
-    "intent_match",
-    "category_match",
-    "urgency_match",
-    "plan_match",
+    "classification_match",
+    "action_match",
     "extract_match",
     "outcome_match",
 )
@@ -65,24 +63,20 @@ def target(inputs: dict) -> dict:
 
 
 def eval_em(outputs: dict, reference_outputs: dict) -> dict[str, float]:
-    """예측 출력과 정답 간의 6개 EM 메트릭 점수를 계산한다."""
+    """예측 출력과 정답 간의 4개 EM 메트릭 점수를 계산한다."""
     clf_p = outputs.get("classification") or {}
     clf_r = reference_outputs.get("classification") or {}
     out_p = outputs.get("expected_outcome") or {}
     out_r = reference_outputs.get("expected_outcome") or {}
-    pred_intents = outputs.get("intents") or []
-    ref_intents = reference_outputs.get("intents") or []
-    pred_set = set(pred_intents)
-    ref_set = set(ref_intents)
-    intent_score = 0.0
-    if pred_set or ref_set:
-        intent_score = len(pred_set & ref_set) / len(pred_set | ref_set)
 
     return {
-        "intent_match": float(intent_score),
-        "category_match": float(int(clf_p.get("category") == clf_r.get("category"))),
-        "urgency_match": float(int(clf_p.get("urgency") == clf_r.get("urgency"))),
-        "plan_match": float(
+        "classification_match": float(
+            int(
+                clf_p.get("category") == clf_r.get("category")
+                and clf_p.get("urgency") == clf_r.get("urgency")
+            )
+        ),
+        "action_match": float(
             int(
                 set(outputs.get("plan_actions") or [])
                 == set(reference_outputs.get("plan_actions") or [])

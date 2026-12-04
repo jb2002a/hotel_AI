@@ -88,10 +88,8 @@ def test_eval_em_metrics():
     }
     scores = eval_em(pred, ref)
     assert scores == {
-        "intent_match": 1.0,
-        "category_match": 1.0,
-        "urgency_match": 1.0,
-        "plan_match": 1.0,
+        "classification_match": 1.0,
+        "action_match": 1.0,
         "extract_match": 1.0,
         "outcome_match": 1.0,
     }
@@ -105,10 +103,8 @@ def test_eval_em_metrics():
     }
     partial_scores = eval_em(partial_pred, ref)
     assert partial_scores == {
-        "intent_match": 0.5,
-        "category_match": 1.0,
-        "urgency_match": 0.0,
-        "plan_match": 0.0,
+        "classification_match": 0.0,
+        "action_match": 0.0,
         "extract_match": 0.0,
         "outcome_match": 0.0,
     }
