@@ -1,11 +1,16 @@
 """Tests for pure-Python RAG utilities, ChromaVectorStore, and local EM eval."""
 
+import json
+from types import SimpleNamespace
+
 import chromadb
 
-from app.evaluation.run_em_eval import eval_em
+from app.evaluation import run_em_eval
+from app.evaluation.run_em_eval import append_eval_history, eval_em
 from app.rag.policy_bootstrap import load_policy_documents_from_docx
 from app.rag.split_vector import _split_markdown_by_headers
 from app.schemas.workflow_state import PolicyDocument
+from app.services.llm_service import _record_usage, track_token_usage
 from app.services.vector_store_service import ChromaVectorStore
 
 
@@ -108,3 +113,101 @@ def test_eval_em_metrics():
         "extract_match": 0.0,
         "outcome_match": 0.0,
     }
+
+
+def test_track_token_usage_accumulates_calls():
+    with track_token_usage() as stats:
+        _record_usage(
+            SimpleNamespace(
+                usage=SimpleNamespace(
+                    prompt_tokens=100, completion_tokens=25, total_tokens=125
+                )
+            )
+        )
+        _record_usage(
+            SimpleNamespace(
+                usage=SimpleNamespace(
+                    prompt_tokens=50, completion_tokens=15, total_tokens=65
+                )
+            )
+        )
+    assert stats.to_dict() == {
+        "prompt_tokens": 150,
+        "completion_tokens": 40,
+        "total_tokens": 190,
+        "llm_calls": 2,
+    }
+
+
+def test_run_evaluation_updates_master_history(tmp_path, monkeypatch):
+    dataset_path = tmp_path / "dataset.jsonl"
+    sample = {
+        "id": "sample_1",
+        "input": {
+            "subject": "예약 문의",
+            "body": "예약 부탁드립니다.",
+            "sender_email": "guest@example.com",
+        },
+        "ground_truth": {
+            "intents": ["reservation_create"],
+            "plan_actions": ["reservation_create"],
+            "classification": {"category": "normal", "urgency": "normal"},
+            "expected_outcome": {"should_succeed": True, "business_error_code": None},
+            "extract_data": {"name": "홍길동", "check_in": "2026-08-01", "check_out": "2026-08-02"},
+        },
+    }
+    dataset_path.write_text(json.dumps(sample, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def fake_target(_inputs):
+        _record_usage(
+            SimpleNamespace(
+                usage=SimpleNamespace(
+                    prompt_tokens=200, completion_tokens=50, total_tokens=250
+                )
+            )
+        )
+        return sample["ground_truth"]
+
+    monkeypatch.setattr(run_em_eval, "target", fake_target)
+
+    out1 = tmp_path / "eval" / "eval_run1.json"
+    summary1 = run_em_eval.run_evaluation(
+        dataset_path=dataset_path,
+        indices=None,
+        max_workers=1,
+        output_path=out1,
+    )
+    assert summary1["total"] == 1
+    assert summary1["all_pass_rate"] == 1.0
+    assert summary1["elapsed_seconds"] >= 0.0
+    assert summary1["token_usage"] == {
+        "prompt_tokens": 200,
+        "completion_tokens": 50,
+        "total_tokens": 250,
+        "llm_calls": 1,
+    }
+
+    out2 = tmp_path / "eval" / "eval_run2.json"
+    run_em_eval.run_evaluation(
+        dataset_path=dataset_path,
+        indices=None,
+        max_workers=1,
+        output_path=out2,
+    )
+
+    history_json = tmp_path / "eval" / "eval_history.json"
+    history_md = tmp_path / "eval" / "eval_history.md"
+    assert history_json.exists()
+    assert history_md.exists()
+
+    entries = json.loads(history_json.read_text(encoding="utf-8"))
+    assert len(entries) == 2
+    assert [e["round"] for e in entries] == [1, 2]
+    assert entries[0]["report_file"] == "eval_run1.json"
+    assert entries[1]["report_file"] == "eval_run2.json"
+
+    md_text = history_md.read_text(encoding="utf-8")
+    assert "eval_run1.json" in md_text
+    assert "eval_run2.json" in md_text
+    assert "250 (200 / 50)" in md_text
+    assert "100.00% (1/1)" in md_text
